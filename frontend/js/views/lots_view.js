@@ -35,10 +35,12 @@ window.OALots = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>mine_name</th><th>ore_kind</th><th>gross_tonnes</th><th>status</th></tr></thead>
+        <thead><tr><th>code</th><th>mine_name</th><th>ore_kind</th><th>gross_tonnes</th><th>status</th><th>posted</th><th>回滚</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.mine_name }}</td><td>{{ row.ore_kind }}</td><td>{{ row.gross_tonnes }}</td><td>{{ row.status }}</td>
+            <td>{{ row.code }}</td><td>{{ row.mine_name }}</td><td>{{ row.ore_kind }}</td>
+            <td>{{ row.gross_tonnes }}</td><td>{{ row.status }}</td>
+            <td>{{ row.posted_settles }}</td><td>{{ row.void_settles }}</td>
           </tr>
         </tbody>
       </table>
@@ -48,7 +50,7 @@ window.OALots = {
     <section class="panel help">
       <h3>业务提示</h3>
       <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
-      <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
+      <p>扣湿改口回滚本批交割吨后，矿批退出 settling 待重算。</p>
     </section>
   </div>`
 };

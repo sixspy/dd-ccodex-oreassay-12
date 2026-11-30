@@ -16,6 +16,17 @@
 2. **扣湿→交割吨**：缺扣湿锁整笔拒写交割吨 vs 影子吨位草案  
 3. **退样复检**：同事务作废正式证并开复检 vs 影子作废草案  
 
+## 扣湿改口回滚（oreassay-12）
+
+- 主链路：**扣湿改口须回滚已交割吨**（案签：改口回滚案）
+- 接口：`POST /api/moisture/{cut_id}/revise`，体 `{cut_pct, reason}`
+- 甲路径：改口前同事务回滚本扣湿单全部 `posted` 交割吨；未回滚则整笔拒写，吨册正式区零增
+- 已发运放行的交割吨不可回滚，整笔 409
+- 并发占位键：`改口回滚互斥:{cut_id}`，双抢败者零正式写入，`lock_events` 可回看；掉线残留 120s 后可接管并审计
+- 回滚凭证与沿革：`settle.rollback` / `moisture.revise` 审计 + `change_history`（`cut_pct`、`settle_tonnes.status`）
+- 总览口径：`settle_rollback_pending` / `settle_board_consistent`，禁止未回滚吨与新系数齐套假绿
+- 红测：`tests/feat_moist_rev_write.py`、`tests/feat_moist_rev_board.py`、`tests/feat_moist_rev_race.py`（`pytest.ini` 已纳入 `feat_*.py`）
+
 ## 技术栈
 
 FastAPI + Vue3 CDN SPA + SQLite，单服务 Docker 交付。

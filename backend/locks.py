@@ -49,7 +49,52 @@ def try_acquire(conn, resource_key: str, holder: str, reason: str = "") -> bool:
     return True
 
 
-def release(conn, resource_key: str, holder: str | None = None) -> None:
+MUTEX_STALE_SECONDS = 120
+
+
+def _mutex_acquired_at(conn, resource_key: str, holder: str) -> float | None:
+    row = conn.execute(
+        """SELECT created_at FROM lock_events
+           WHERE resource_key=? AND action='acquire' AND holder=?
+           ORDER BY id DESC LIMIT 1""",
+        (resource_key, holder),
+    ).fetchone()
+    return row["created_at"] if row else None
+
+
+def acquire_exclusive(conn, resource_key: str, holder: str, reason: str = "") -> bool:
+    """改口回滚互斥：先提交占位再改口，双抢仅一席进入正式写路径。
+
+    占位在独立事务中提交，其他席位可即时看到持有人并整笔 409（败者零正式）。
+    超过 MUTEX_STALE_SECONDS 的占位视为掉线残留，可被接管并留痕。
+    争用记录写入 lock_events，可在锁台账回看。
+    """
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        existing = _holder(conn, resource_key)
+        if existing:
+            acquired_at = _mutex_acquired_at(conn, resource_key, existing)
+            stale = acquired_at is not None and time.time() - acquired_at > MUTEX_STALE_SECONDS
+            if not stale:
+                conn.rollback()
+                raise HTTPException(409, f"改口回滚互斥占用中：{existing}")
+            audit(conn, holder, "lock.takeover", resource_key, f"接管掉线占位：{existing}")
+        code = f"LKX-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
+        conn.execute(
+            "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (code, resource_key, holder, "acquire", reason or "改口回滚互斥", time.time()),
+        )
+        conn.commit()
+        return True
+    except HTTPException:
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def release(conn, resource_key: str, holder: str | None = None, *, commit: bool = False) -> None:
     cur = _holder(conn, resource_key)
     if not cur:
         return
@@ -61,6 +106,8 @@ def release(conn, resource_key: str, holder: str | None = None) -> None:
         "VALUES(?,?,?,?,?,?)",
         (code, resource_key, holder or cur, "release", "", time.time()),
     )
+    if commit:
+        conn.commit()
 
 
 @router.get("")

@@ -28,7 +28,12 @@ def list_lots(
     status: str | None = Query(None),
 ):
     with connect() as conn:
-        q = "SELECT l.*, m.name mine_name FROM ore_lots l JOIN mines m ON m.id=l.mine_id WHERE 1=1"
+        q = (
+            "SELECT l.*, m.name mine_name, "
+            "(SELECT COUNT(*) FROM settle_tonnes st WHERE st.lot_id=l.id AND st.status='posted') posted_settles, "
+            "(SELECT COUNT(*) FROM settle_tonnes st WHERE st.lot_id=l.id AND st.status='void') void_settles "
+            "FROM ore_lots l JOIN mines m ON m.id=l.mine_id WHERE 1=1"
+        )
         args: list = []
         if mine_id:
             q += " AND l.mine_id=?"
@@ -38,6 +43,21 @@ def list_lots(
             args.append(status)
         q += " ORDER BY l.id DESC"
         return rows_to_list(conn.execute(q, args).fetchall())
+
+
+def revert_lot_after_rollback(conn, lot_id: int, actor: str) -> None:
+    """交割吨回滚后：若本批再无 posted 交割吨，矿批退出 settling 回化验中。"""
+    remaining = conn.execute(
+        "SELECT COUNT(*) c FROM settle_tonnes WHERE lot_id=? AND status='posted'", (lot_id,)
+    ).fetchone()["c"]
+    if remaining:
+        return
+    row = conn.execute("SELECT * FROM ore_lots WHERE id=?", (lot_id,)).fetchone()
+    if not row or row["status"] != "settling":
+        return
+    conn.execute("UPDATE ore_lots SET status='assaying' WHERE id=?", (lot_id,))
+    record_change(conn, "ore_lots", lot_id, "status", "settling", "assaying", actor)
+    audit(conn, actor, "lot.reopen", row["code"], "扣湿改口回滚，退出交割待重算")
 
 
 @router.get("/{lot_id}")

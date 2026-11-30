@@ -6,7 +6,8 @@ window.OASettle = {
       const q = this.filter.trim().toLowerCase();
       if (!q) return this.rows;
       return this.rows.filter((r) => JSON.stringify(r).toLowerCase().includes(q));
-    }
+    },
+    voidCount() { return this.rows.filter((r) => r.status === "void").length; },
   },
   watch: { refreshKey() { this.load(); } },
   async mounted() { await this.load(); },
@@ -21,9 +22,9 @@ window.OASettle = {
       const s = row.status;
       if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
       if (s === "draft" || s === "open" || s === "running") return "row-warn";
-      if (s === "rejected" || s === "voided") return "row-bad";
+      if (s === "rejected" || s === "voided" || s === "void") return "row-bad";
       return "";
-    }
+    },
   },
   template: `
   <div class="view-settle">
@@ -35,20 +36,21 @@ window.OASettle = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>lot_code</th><th>dry_tonnes</th><th>payable_cu_t</th><th>status</th></tr></thead>
+        <thead><tr><th>code</th><th>lot_code</th><th>dry_tonnes</th><th>payable_cu_t</th><th>moisture_code</th><th>cut_pct</th><th>status</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.dry_tonnes }}</td><td>{{ row.payable_cu_t }}</td><td>{{ row.status }}</td>
+            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.dry_tonnes }}</td>
+            <td>{{ row.payable_cu_t }}</td><td>{{ row.moisture_code }}</td><td>{{ row.cut_pct }}</td><td>{{ row.status }}</td>
           </tr>
         </tbody>
       </table>
       <p class="foot" v-if="!filtered.length">暂无记录。</p>
-      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/settle</p>
+      <p class="foot">共 {{ filtered.length }} 条（已回滚 {{ voidCount }} 条）· 接口 /api/settle</p>
     </div>
     <section class="panel help">
       <h3>业务提示</h3>
       <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
-      <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
+      <p>扣湿改口时，本单已 posted 交割吨先置 void 回滚；已发运放行的吨不得回滚。</p>
     </section>
   </div>`
 };

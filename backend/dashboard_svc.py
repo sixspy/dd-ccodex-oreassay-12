@@ -27,8 +27,23 @@ def dashboard(user=Depends(current_user)):
         )
         moisture_locked = c("SELECT COUNT(*) FROM moisture_cuts WHERE status='locked'")
         settle_posted = c("SELECT COUNT(*) FROM settle_tonnes WHERE status='posted'")
+        settle_void = c("SELECT COUNT(*) FROM settle_tonnes WHERE status='void'")
         ship_released = c("SELECT COUNT(*) FROM ship_releases WHERE status='released'")
         pending_assay = c("SELECT COUNT(*) FROM assay_runs WHERE status='running'")
+        # 改口口径：posted 交割吨干吨与当前扣湿系数重算不一致 = 系数已改、吨未回滚
+        stale = conn.execute(
+            """
+            SELECT COUNT(*) c FROM settle_tonnes st
+            JOIN ore_lots l ON l.id=st.lot_id
+            JOIN moisture_cuts mc ON mc.id=st.moisture_cut_id
+            WHERE st.status='posted'
+              AND ABS(st.dry_tonnes - l.gross_tonnes * (1 - mc.cut_pct / 100.0)) > 0.01
+            """
+        ).fetchone()["c"]
+        revised = conn.execute(
+            "SELECT COUNT(DISTINCT entity_id) c FROM change_history "
+            "WHERE entity_type='moisture_cuts' AND field_name='cut_pct'"
+        ).fetchone()["c"]
         return {
             "product": PRODUCT_META["name"],
             "domain": PRODUCT_META["domain"],
@@ -43,6 +58,10 @@ def dashboard(user=Depends(current_user)):
             "official_grade_certs": official_certs,
             "moisture_locked": moisture_locked,
             "settle_posted": settle_posted,
+            "settle_void": settle_void,
+            "moisture_revisions": revised,
+            "settle_rollback_pending": stale,
+            "settle_board_consistent": stale == 0,
             "ship_released": ship_released,
             "assay_running": pending_assay,
             "open_rejects": c("SELECT COUNT(*) FROM reject_reasays WHERE status='open'"),

@@ -26,10 +26,54 @@ def list_settle(user=Depends(current_user)):
     with connect() as conn:
         return rows_to_list(
             conn.execute(
-                "SELECT st.*, l.code lot_code FROM settle_tonnes st "
-                "JOIN ore_lots l ON l.id=st.lot_id ORDER BY st.id DESC"
+                "SELECT st.*, l.code lot_code, l.gross_tonnes, mc.cut_pct, mc.code moisture_code "
+                "FROM settle_tonnes st "
+                "JOIN ore_lots l ON l.id=st.lot_id "
+                "JOIN moisture_cuts mc ON mc.id=st.moisture_cut_id ORDER BY st.id DESC"
             ).fetchall()
         )
+
+
+def rollback_posted_for_cut(conn, cut_id: int, actor: str, reason: str) -> list:
+    """扣湿改口前回滚该扣湿单下全部 posted 交割吨 — 先回滚后改口。
+
+    已发运放行的交割吨不可回滚，整笔拒绝（调用方同事务回滚）。
+    只置 void、保留原始 dry_tonnes/payable_cu_t，交割吨页不闪数。
+    """
+    rows = conn.execute(
+        """SELECT st.*, l.code lot_code
+           FROM settle_tonnes st
+           JOIN ore_lots l ON l.id=st.lot_id
+           WHERE st.moisture_cut_id=? AND st.status='posted'
+           ORDER BY st.id""",
+        (cut_id,),
+    ).fetchall()
+    shipped = []
+    for r in rows:
+        if conn.execute(
+            "SELECT id FROM ship_releases WHERE settle_id=? LIMIT 1", (r["id"],)
+        ).fetchone():
+            shipped.append(r["code"])
+    if shipped:
+        raise HTTPException(409, f"交割吨已发运放行，不可回滚：{','.join(shipped)}")
+    out = []
+    for r in rows:
+        conn.execute(
+            "UPDATE settle_tonnes SET status='void', note=? WHERE id=?",
+            (f"{r['note']} | 扣湿改口回滚：{reason}".strip(" |"), r["id"]),
+        )
+        record_change(conn, "settle_tonnes", r["id"], "status", "posted", "void", actor)
+        audit(conn, actor, "settle.rollback", r["code"], f"扣湿改口回滚干吨 {r['dry_tonnes']:.2f}")
+        out.append(
+            {
+                "id": r["id"],
+                "code": r["code"],
+                "lot_id": r["lot_id"],
+                "dry_tonnes": r["dry_tonnes"],
+                "payable_cu_t": r["payable_cu_t"],
+            }
+        )
+    return out
 
 
 @router.post("/post")

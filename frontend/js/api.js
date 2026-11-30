@@ -45,6 +45,7 @@ window.OAApi = (function () {
     moisture: (q) => req("/api/moisture" + (q ? "?" + new URLSearchParams(q) : "")),
     createMoisture: (body) => req("/api/moisture", { method: "POST", body: JSON.stringify(body) }),
     lockMoisture: (id) => req(`/api/moisture/${id}/lock`, { method: "POST" }),
+    reviseMoisture: (id, body) => req(`/api/moisture/${id}/revise`, { method: "POST", body: JSON.stringify(body) }),
     settle: () => req("/api/settle"),
     postSettle: (body) => req("/api/settle/post", { method: "POST", body: JSON.stringify(body) }),
     rejects: () => req("/api/rejects"),

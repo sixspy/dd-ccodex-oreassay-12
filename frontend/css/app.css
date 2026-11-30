@@ -264,3 +264,9 @@ body {
   body { background: #fff; color: #222; }
   .panel, .stat { border-color: #ccc; background: #fff; }
 }
+.view-moisture .revise-card { max-width: 560px; margin-bottom: 0.9rem; border-color: rgba(200, 113, 55, 0.45); }
+.view-moisture .revise-card .field input { width: 100%; }
+.view-settle .data-table td:nth-child(6),
+.view-lots .data-table td:nth-child(6),
+.view-lots .data-table td:nth-child(7) { font-variant-numeric: tabular-nums; }
+.view-dashboard .msg.err { font-weight: 600; }
